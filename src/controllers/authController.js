@@ -317,6 +317,7 @@ export const verifyOwnerOtp = async (req, res) => {
       phone: { $regex: cleanPhone + '$' }
     })
 
+    const isNewUser = !owner
     // If owner doesn't exist, auto-create a default owner profile
     if (!owner) {
       owner = await Owner.create({
@@ -347,7 +348,7 @@ export const verifyOwnerOtp = async (req, res) => {
     }
 
     return successResponse(res, 'Owner logged in successfully', {
-      isNewUser: false,
+      isNewUser,
       token,
       owner: {
         id: owner._id,

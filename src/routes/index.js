@@ -20,6 +20,7 @@ import analyticsRoutes from './analyticsRoutes.js'
 import userManageRoutes from './userManageRoutes.js'
 import transportRoutes from './transportRoutes.js'
 import materialRoutes from './materialRoutes.js'
+import translateRoutes from './translateRoutes.js'
 
 const router = express.Router()
 
@@ -45,6 +46,7 @@ router.use('/upload', uploadRoutes)
 router.use('/users', protect, userManageRoutes)
 router.use('/transport', transportRoutes)
 router.use('/material', materialRoutes)
+router.use('/translate', translateRoutes)
 
 // API Health Check
 router.get('/health', (req, res) => {
