@@ -811,8 +811,8 @@ export const createRentListing = async (req, res) => {
 
     const newListing = await Listing.create({
       title,
-      subtitle: `${category || 'Heavy Machinery'} • For Rent`,
-      category: category || 'Earthmoving Equipment',
+      subtitle: `${(category || 'Heavy Machinery').toString().trim()} • For Rent`,
+      category: (category || 'Earthmoving Equipment').toString().trim(),
       type: 'Rent',
       rateOrPrice: rentRate ? `₹${rentRate}` : '₹3,500',
       rateUnit,
@@ -878,8 +878,8 @@ export const createSellListing = async (req, res) => {
 
     const newListing = await Listing.create({
       title,
-      subtitle: `${category || 'Heavy Equipment'} • Condition: ${condition}`,
-      category: category || 'Earthmoving Equipment',
+      subtitle: `${(category || 'Heavy Equipment').toString().trim()} • Condition: ${condition}`,
+      category: (category || 'Earthmoving Equipment').toString().trim(),
       type: 'Sale',
       rateOrPrice: price ? (price.toString().startsWith('₹') ? price : `₹${price}`) : '₹18,50,000',
       rateUnit: '',
@@ -1016,10 +1016,11 @@ export const createMaterialListing = async (req, res) => {
     const title = `${materialName || materialCategory || 'Construction Material'} (${grade || 'Standard'})`.trim()
     const listingImages = Array.isArray(images) && images.length > 0 ? images : image ? [image] : []
 
+    const cleanMatCategory = (materialCategory || 'Construction Material').toString().trim()
     const newListing = await Listing.create({
       title,
-      subtitle: `Category: ${materialCategory || 'Construction Material'} • Min Order: ${minOrder}`,
-      category: materialCategory,
+      subtitle: `Category: ${cleanMatCategory} • Min Order: ${minOrder}`,
+      category: cleanMatCategory,
       type: 'MaterialSupply',
       rateOrPrice: unitPrice ? `₹${unitPrice}/${supplyUnit}` : '₹3,800/Ton',
       rateUnit: `per ${supplyUnit}`,
