@@ -254,23 +254,31 @@ export async function ensureDefaultMaterialGradesSeeded() {
   try {
     const unseeded = await Category.find({
       categoryType: 'material',
+      status: 'Active',
       $or: [
         { gradesSeeded: { $ne: true } },
-        { gradesSeededVersion: { $ne: 3 } },
+        { gradesSeededVersion: { $ne: 4 } },
       ],
     }).select('_id name gradesSeeded gradesSeededVersion').lean()
     if (!unseeded.length) return
 
     const ops = []
     for (const cat of unseeded) {
-      const hasApprovedGrades = await MaterialBrand.exists({ categoryId: cat._id, field: 'grade', status: 'Approved' })
-      if (!hasApprovedGrades) {
-        const specKey = resolveDefaultSpecKey(cat.name)
-        const defaults = MATERIAL_CATALOG_SPECS[specKey]?.grades || []
-        for (const gradeName of defaults) {
-          const clean = normalizeOption(gradeName)
+      // Only auto-seed defaults for built-in catalog categories; custom categories stay clean until Admin/Owner adds options
+      if (!Object.hasOwn(MATERIAL_CATALOG_SPECS, cat.name)) continue
+      const specDefaults = MATERIAL_CATALOG_SPECS[cat.name]
+      for (const [field, keyName] of Object.entries(specKeys)) {
+        const hasApprovedForField = await MaterialBrand.exists({
+          categoryId: cat._id,
+          field,
+          status: 'Approved',
+        })
+        if (hasApprovedForField) continue
+        const defaults = specDefaults?.[keyName] || []
+        for (const optName of defaults) {
+          const clean = normalizeOption(optName)
           if (!clean) continue
-          const key = `${String(cat._id)}:grade:${clean.toLowerCase()}`
+          const key = `${String(cat._id)}:${field}:${clean.toLowerCase()}`
           ops.push({
             updateOne: {
               filter: { key },
@@ -279,7 +287,7 @@ export async function ensureDefaultMaterialGradesSeeded() {
                   name: clean,
                   categoryId: cat._id,
                   category: cat.name,
-                  field: 'grade',
+                  field,
                   key,
                   requestedBy: 'admin',
                   status: 'Approved',
@@ -296,7 +304,7 @@ export async function ensureDefaultMaterialGradesSeeded() {
     }
     await Category.updateMany(
       { _id: { $in: unseeded.map((c) => c._id) } },
-      { $set: { gradesSeeded: true, gradesSeededVersion: 3 } }
+      { $set: { gradesSeeded: true, gradesSeededVersion: 4 } }
     )
   } catch (err) {
     console.error('[Material Grades Seed] Error:', err.message)
@@ -320,7 +328,7 @@ export const getMaterialCatalog = async (req, res, next) => {
     const includeImages = req.query?.images !== 'false'
     const rawItems = await Category.find(published)
       .sort({name:1})
-      .select(includeImages ? 'name image gradesSeeded' : 'name gradesSeeded')
+      .select(includeImages ? 'name image status gradesSeeded gradesSeededVersion' : 'name status gradesSeeded gradesSeededVersion')
       .lean()
     const items = includeImages ? rawItems : rawItems.map(item => ({...item, image: ''}))
     const approved = await MaterialBrand.find({status:'Approved'}).sort({name:1}).select('name categoryId field').lean()
@@ -1184,7 +1192,7 @@ export const getSupplierMaterialRecords = async (req, res) => {
 export const getAdminMaterialOverview = async (req, res) => {
   try {
     await ensureDefaultMaterialGradesSeeded()
-    const [suppliers, legacyMaterialListings, requirements, quotations, orders] = await Promise.all([
+    const [suppliers, legacyMaterialListings, requirements, quotations, orders, brands, materialCategories] = await Promise.all([
       MaterialSupplierListing.find().sort({ createdAt: -1 }).lean(),
       Listing.find({ type: 'MaterialSupply' }).sort({ createdAt: -1 }).lean(),
       MaterialRequirement.find().sort({ createdAt: -1 }).lean(),
@@ -1196,6 +1204,8 @@ export const getAdminMaterialOverview = async (req, res) => {
         .sort({ createdAt: -1 })
         .lean(),
       MaterialOrder.find().sort({ createdAt: -1 }).lean(),
+      MaterialBrand.find().sort({ createdAt: -1 }).lean(),
+      Category.find({ categoryType: 'material' }).sort({ createdAt: -1 }).lean(),
     ])
 
     const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.agreedAmount) || 0), 0)
@@ -1207,7 +1217,8 @@ export const getAdminMaterialOverview = async (req, res) => {
       requirements,
       quotations,
       orders,
-      brands: await MaterialBrand.find().sort({createdAt:-1}).lean(),
+      brands,
+      materialCategories,
       stats: {
         totalSuppliers: suppliers.length + legacyMaterialListings.length,
         pendingSupplierVerifications: suppliers.filter((s) => s.verificationStatus === 'Pending').length,
@@ -1453,8 +1464,9 @@ function materialSpecs(category, approved) {
   const specKey = category.status !== 'Inactive' ? resolveDefaultSpecKey(category.name) : 'Other Materials'
   const base = MATERIAL_CATALOG_SPECS[specKey] || MATERIAL_CATALOG_SPECS['Other Materials']
   const result = {...base}
+  const allDynamic = Number(category.gradesSeededVersion || 0) >= 4
   for (const key of Object.values(specKeys)) {
-    result[key] = (key === 'grades' && category.gradesSeeded) ? [] : [...base[key]]
+    result[key] = (allDynamic || (key === 'grades' && category.gradesSeeded)) ? [] : [...base[key]]
   }
   for (const option of approved) {
     // Requests predating category-scoped options are RMC brands.
@@ -1533,11 +1545,18 @@ export async function getAdminMaterialOptions(req, res) {
     ])
 
     const catNameById = new Map(categories.map((c) => [String(c._id), c.name]))
-    const normalizedOptions = options.map((opt) => ({
-      ...opt,
-      field: opt.field || 'brand',
-      category: (opt.categoryId && catNameById.get(String(opt.categoryId))) || opt.category || 'RMC Concrete',
-    }))
+    const normalizedOptions = options
+      .map((opt) => ({
+        ...opt,
+        field: opt.field || 'brand',
+        category: (opt.categoryId && catNameById.get(String(opt.categoryId))) || opt.category || 'RMC Concrete',
+      }))
+      .sort((a, b) => {
+        const rank = (s) => (s === 'Pending' ? 0 : s === 'Approved' ? 1 : 2)
+        const diff = rank(a.status) - rank(b.status)
+        if (diff !== 0) return diff
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      })
 
     const stats = {
       total: allFieldCounts.length,

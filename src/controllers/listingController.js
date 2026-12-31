@@ -994,6 +994,9 @@ export const createMaterialListing = async (req, res) => {
       materialName,
       materialCategory,
       grade,
+      brand = '',
+      size = '',
+      unit = '',
       unitPrice,
       supplyUnit = 'Ton',
       minOrder = '10 Ton',
@@ -1012,6 +1015,7 @@ export const createMaterialListing = async (req, res) => {
 
     const ownerName = req.user?.name || req.body.ownerName || 'Material Supplier'
     const ownerPhone = (req.user?.phone || req.body.ownerPhone || '').toString().replace('+91', '').replace(/\s/g, '').trim()
+    const resolvedUnit = (unit || supplyUnit || 'Ton').toString().trim()
 
     const title = `${materialName || materialCategory || 'Construction Material'} (${grade || 'Standard'})`.trim()
     const listingImages = Array.isArray(images) && images.length > 0 ? images : image ? [image] : []
@@ -1022,8 +1026,8 @@ export const createMaterialListing = async (req, res) => {
       subtitle: `Category: ${cleanMatCategory} • Min Order: ${minOrder}`,
       category: cleanMatCategory,
       type: 'MaterialSupply',
-      rateOrPrice: unitPrice ? `₹${unitPrice}/${supplyUnit}` : '₹3,800/Ton',
-      rateUnit: `per ${supplyUnit}`,
+      rateOrPrice: unitPrice ? `₹${unitPrice}/${resolvedUnit}` : '₹3,800/Ton',
+      rateUnit: `per ${resolvedUnit}`,
       description: `${description || ''} Delivery: ${deliveryType}. Capacity: ${dailyCapacity}. Supply Area: ${supplyArea}`,
       ownerName,
       ownerPhone,
@@ -1036,9 +1040,11 @@ export const createMaterialListing = async (req, res) => {
       approvalStatus: 'Pending',
       availability: 'Available Now',
       specifications: {
-        materialCategory,
+        materialCategory: cleanMatCategory,
         grade,
-        supplyUnit,
+        brand: brand.toString().trim(),
+        size: size.toString().trim(),
+        supplyUnit: resolvedUnit,
         minOrder,
         deliveryType,
         dailyCapacity,
